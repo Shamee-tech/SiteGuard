@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SiteGuard Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+</head>
+
+<body>
+<div class="app-layout">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">✓</div>
+            <div>
+                <h1>SiteGuard</h1>
+                <p>Monitor · Protect · Recover</p>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="#overview" class="nav-link active">
+                <span>▦</span> Dashboard
+            </a>
+            <a href="#websites" class="nav-link">
+                <span>◎</span> My Websites
+            </a>
+            <a href="#incidents" class="nav-link">
+                <span>⚠</span> Incidents
+            </a>
+            <a href="#notifications" class="nav-link">
+                <span>♧</span> Notifications
+            </a>
+            {% if role == "ADMIN" %}
+            <a href="#owner-management" class="nav-link">
+                <span>♙</span> Owner Management
+            </a>
+            {% endif %}
+        </nav>
+
+        <div class="sidebar-bottom">
+            <div class="sidebar-user">
+                <div class="avatar">{{ username[:1]|upper }}</div>
+                <div>
+                    <strong>{{ username }}</strong>
+                    <small>{{ role }}</small>
+                </div>
+            </div>
+
+            <form method="POST" action="/logout" class="logout-form">
+                <button type="submit" class="logout-button">
+                    ↪ Logout
+                </button>
+            </form>
+
+            <p class="version">SiteGuard · v1.0.0</p>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- TOP BAR -->
+        <div class="topbar">
+            <div>
+                <p class="breadcrumb">SiteGuard / Dashboard</p>
+                <h2>Welcome, {{ username }}</h2>
+                <p class="subtitle">Monitor and protect your websites in real time.</p>
+            </div>
+
+            <div class="topbar-right">
+                <span class="role-badge">{{ role }}</span>
+                <div class="avatar top-avatar">{{ username[:1]|upper }}</div>
+            </div>
+        </div>
+
+        <!-- MESSAGES -->
+        {% if error %}
+        <div class="alert alert-danger">{{ error }}</div>
+        {% endif %}
+
+        {% if success %}
+        <div class="alert alert-success">{{ success }}</div>
+        {% endif %}
+
+        <!-- SYSTEM STATUS -->
+        <div class="system-banner">
+            <span class="status-dot"></span>
+            <strong>SiteGuard System Online</strong>
+            <span class="system-note">Monitoring service active</span>
+        </div>
+
+        <!-- OVERVIEW -->
+        <section id="overview">
+            <div class="section-heading">
+                <div>
+                    <h2>Dashboard Overview</h2>
+                    <p>Here is the current status of your monitored websites.</p>
+                </div>
+
+                {% if role == "ADMIN" %}
+                <form action="/monitor-now" method="post" class="inline-form">
+                    <button type="submit" class="primary-button">
+                        ↻ Run Monitoring Now
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+
+            <div class="stats">
+                <div class="stat-card">
+                    <div class="stat-top">
+                        <span class="stat-icon blue-icon">◎</span>
+                        <span class="stat-label">Total Websites</span>
+                    </div>
+                    <h3>{{ total_websites }}</h3>
+                    <p>Registered websites</p>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-top">
+                        <span class="stat-icon green-icon">✓</span>
+                        <span class="stat-label">Websites Online</span>
+                    </div>
+                    <h3>{{ healthy_count }}</h3>
+                    <p>Currently responding</p>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-top">
+                        <span class="stat-icon red-icon">!</span>
+                        <span class="stat-label">Websites Down</span>
+                    </div>
+                    <h3>{{ down_count }}</h3>
+                    <p>Need attention</p>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-top">
+                        <span class="stat-icon purple-icon">⚡</span>
+                        <span class="stat-label">Open Incidents</span>
+                    </div>
+                    <h3>{{ open_incidents_count }}</h3>
+                    <p>Unresolved incidents</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- NOTIFICATIONS -->
+        <section id="notifications" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Notifications</h2>
+                    <p>You have {{ unread_count }} unread notifications.</p>
+                </div>
+                <span class="section-icon">♧</span>
+            </div>
+
+            <div class="notification-list">
+                {% for notification in notifications %}
+                <div class="notification-item">
+                    <div class="notification-symbol">
+                        {% if notification.event_type == "WEBSITE_DOWN" %}
+                            <span class="red-text">●</span>
+                        {% else %}
+                            <span class="green-text">●</span>
+                        {% endif %}
+                    </div>
+
+                    <div class="notification-content">
+                        <h3>{{ notification.title }}</h3>
+                        <p>{{ notification.message }}</p>
+                        <small>
+                            {{ notification.event_type }} ·
+                            {{ notification.created_at }}
+                        </small>
+                    </div>
+
+                    <div class="notification-action">
+                        {% if notification.is_read %}
+                            <span class="status-badge status-neutral">Read</span>
+                        {% else %}
+                            <span class="status-badge status-warning">Unread</span>
+                            <form
+                                action="/notifications/{{ notification.id }}/read"
+                                method="post"
+                                class="inline-form">
+                                <button type="submit" class="small-button">
+                                    Mark as Read
+                                </button>
+                            </form>
+                        {% endif %}
+
+<form action="/notifications/{{ notification.id }}/delete"
+      method="post"
+      class="inline-form"
+      onsubmit="return confirm('Are you sure you want to delete this notification?');">
+    <button type="submit" class="small-button delete-button">
+        Delete
+    </button>
+</form>
+
+                    </div>
+                </div>
+                {% else %}
+                <p class="empty-message">
+                    No notifications yet. SiteGuard will notify you when an incident occurs.
+                </p>
+                {% endfor %}
+            </div>
+        </section>
+
+        <!-- REGISTER WEBSITE -->
+         {% if role == "OWNER" %}
+        <section class="panel" id="register-website">
+            <div class="panel-heading">
+                <div>
+                    <h2>Register a Website</h2>
+                    <p>Add a website to the SiteGuard monitoring system.</p>
+                </div>
+                <span class="section-icon">＋</span>
+            </div>
+
+            <form action="/websites" method="post" class="website-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="website-name">Website Name</label>
+                        <input
+                            id="website-name"
+                            type="text"
+                            name="name"
+                            placeholder="Enter website name"
+                            required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="website-url">Website URL</label>
+                        <input
+                            id="website-url"
+                            type="url"
+                            name="url"
+                            placeholder="https://example.com"
+                            required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="health-path">Health Check Path</label>
+                        <input
+                            id="health-path"
+                            type="text"
+                            name="health_check_path"
+                            value="/health"
+                            required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="recovery-enabled">Initial Recovery Setting</label>
+                        <select id="recovery-enabled" name="recovery_enabled" required>
+                            <option value="false" selected>
+                                Monitoring and notifications only
+                            </option>
+                            <option value="true">
+                                Monitoring with automatic recovery
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="submit" class="primary-button">
+                    + Register Website
+                </button>
+            </form>
+        </section>
+        {% endif %}
+
+        <!-- REGISTERED WEBSITES -->
+        <section id="websites" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Website Monitoring</h2>
+                    <p>View the latest health status of your registered websites.</p>
+                </div>
+                <span class="section-icon">◎</span>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Website</th>
+                            <th>URL</th>
+                            <th>Status</th>
+                            <th>Response Time</th>
+                            <th>Last Checked</th>
+                            <th>Recovery Setting</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for website in websites %}
+                        {% set latest_log = (
+                            latest_logs
+                            | selectattr("website_id", "equalto", website.id)
+                            | first
+                        ) %}
+
+                        <tr>
+                            <td><strong>{{ website.name }}</strong></td>
+
+                            <td class="url-cell">
+                                <a
+                                    href="{{ website.url }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer">
+                                    {{ website.url }}
+                                </a>
+                            </td>
+
+                            <td>
+                                {% if latest_log %}
+                                    {% if latest_log.status == "UP" %}
+                                        <span class="status-badge status-up">● UP</span>
+                                    {% else %}
+                                        <span class="status-badge status-down">● DOWN</span>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="status-badge status-neutral">Not checked</span>
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                {% if latest_log and latest_log.response_time is not none %}
+                                    {{ "%.2f"|format(latest_log.response_time) }} ms
+                                {% else %}
+                                    --
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                {% if latest_log %}
+                                    {{ latest_log.checked_at }}
+                                {% else %}
+                                    --
+                                {% endif %}
+                            </td>
+
+                            <td>
+                                {% if role == "OWNER" %}
+                                <form
+                                    action="/websites/{{ website.id }}/recovery-preference"
+                                    method="post"
+                                    class="preference-form">
+
+                                    <select name="recovery_enabled" required>
+                                        <option value="false"
+                                            {% if not website.recovery_enabled %}selected{% endif %}>
+                                            Monitoring only
+                                        </option>
+
+                                        <option value="true"
+                                            {% if website.recovery_enabled %}selected{% endif %}>
+                                            Automatic recovery
+                                        </option>
+                                    </select>
+
+                                    <button type="submit" class="small-button">
+                                        Save
+                                    </button>
+                                </form>
+                                {% else %}
+                                    {% if website.recovery_enabled %}
+                                        <span class="status-badge status-up">Enabled</span>
+                                    {% else %}
+                                        <span class="status-badge status-neutral">Disabled</span>
+                                    {% endif %}
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="empty-message">
+                                No websites registered yet.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- OPEN INCIDENTS -->
+        <section id="incidents" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Open Incidents</h2>
+                    <p>Review websites that currently need attention.</p>
+                </div>
+                <span class="section-icon">⚠</span>
+            </div>
+
+            <div class="incident-grid">
+                {% for incident in open_incidents %}
+                <div class="incident-card">
+                    <div class="incident-card-top">
+                        <span class="status-badge status-down">OPEN</span>
+                    </div>
+
+                    <h3>{{ incident.title }}</h3>
+                    <p>{{ incident.description }}</p>
+
+                    <div class="incident-detail">
+                        <span>Recovery attempted</span>
+                        <strong>{{ "Yes" if incident.recovery_attempted else "No" }}</strong>
+                    </div>
+
+                    <div class="incident-detail">
+                        <span>Recovery result</span>
+                        <strong>{{ incident.recovery_status or "Pending" }}</strong>
+                    </div>
+                </div>
+                {% else %}
+                <p class="empty-message">
+                    No open incidents. All monitored websites are healthy.
+                </p>
+                {% endfor %}
+            </div>
+        </section>
+        <!-- ADMIN OWNER MANAGEMENT -->
+        {% if role == "ADMIN" %}
+        <section id="owner-management" class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Website Owner Management</h2>
+                    <p>View the Owner assigned to each registered website.</p>
+                </div>
+                <span class="section-icon">♙</span>
+            </div>
+
+            <div class="owner-grid">
+                {% for website in websites %}
+                {% set assigned_owner = (
+                    users
+                    | selectattr("id", "equalto", website.owner_id)
+                    | first
+                ) %}
+
+                <div class="owner-card">
+                    <h3>{{ website.name }}</h3>
+                    <p>{{ website.url }}</p>
+
+                    <div class="form-group">
+                        <label>Assigned Owner</label>
+                        <strong>
+                            {% if assigned_owner %}
+                                {{ assigned_owner.username }}
+                            {% else %}
+                                Not assigned
+                            {% endif %}
+                        </strong>
+                    </div>
+                </div>
+                {% else %}
+                <p class="empty-message">No websites registered yet.</p>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+
+        <!-- INCIDENT HISTORY -->
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Incident History</h2>
+                    <p>Review detected incidents and recovery results.</p>
+                </div>
+                <span class="section-icon">◷</span>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Incident</th>
+                            <th>Status</th>
+                            <th>Recovery Attempted</th>
+                            <th>Recovery Result</th>
+                            <th>Detected At</th>
+                            <th>Resolved At</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for incident in incident_history %}
+                        <tr>
+                            <td><strong>{{ incident.title }}</strong></td>
+                            <td>
+                                {% if incident.status == "OPEN" %}
+                                    <span class="status-badge status-down">OPEN</span>
+                                {% else %}
+                                    <span class="status-badge status-up">RESOLVED</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ "Yes" if incident.recovery_attempted else "No" }}</td>
+                            <td>{{ incident.recovery_status or "Pending" }}</td>
+                            <td>{{ incident.detected_at }}</td>
+                            <td>{{ incident.resolved_at or "--" }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="empty-message">
+                                No incidents recorded yet.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <footer>
+            SiteGuard · Monitor · Protect · Recover
+        </footer>
+
+    </main>
+</div>
+</body>
+</html>
