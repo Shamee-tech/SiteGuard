@@ -144,7 +144,7 @@ def require_admin(
 
 def get_user_websites(db: Session, current_user: User):
     query = db.query(Website).filter(
-        Website.is_active.is_(True)
+        Website.is_active == True
     )
 
     if current_user.role != "ADMIN":
@@ -669,7 +669,7 @@ def update_recovery_preference(
     website = db.query(Website).filter(
         Website.id == website_id,
         Website.owner_id == current_user.id,
-        Website.is_active.is_(True)
+        Website.is_active== True
     ).first()
 
     if not website:
@@ -703,7 +703,7 @@ def assign_website_owner(
 ):
     website = db.query(Website).filter(
         Website.id == website_id,
-        Website.is_active.is_(True)
+        Website.is_active == True
     ).first()
 
     if not website:
