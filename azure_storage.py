@@ -3,7 +3,7 @@ from functools import lru_cache
 
 from azure.identity import DefaultAzureCredential
 from azure.storage.queue import QueueClient
-from azure.data.tables import TableClient
+from azure.data.tables import TableClient, UpdateMode
 
 
 @lru_cache(maxsize=1)
@@ -55,9 +55,7 @@ def save_monitoring_log_to_table(table_client, log):
         if value is not None
     }
 
-    table_client.upsert_entity(
-        entity=entity,
-        mode="MERGE"
-    )
+    table_client.upsert_entity(entity=entity, mode=UpdateMode.MERGE)
 
     return entity
+
