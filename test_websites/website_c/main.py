@@ -1,9 +1,10 @@
-
 from fastapi import FastAPI, HTTPException
+import time
 
 app = FastAPI(title="Website C")
 
 failure_mode = False
+slow_mode = False
 
 
 @app.get("/")
@@ -13,6 +14,9 @@ def home():
             status_code=503,
             detail="Website C is unavailable"
         )
+
+    if slow_mode:
+        time.sleep(5)
 
     return {
         "website": "Website C",
@@ -29,7 +33,11 @@ def health():
             detail="Service Unavailable"
         )
 
+    if slow_mode:
+        time.sleep(5)
+
     return {
+        "website": "Website C",
         "status": "UP",
         "http_status": 200
     }
@@ -39,13 +47,19 @@ def health():
 def simulate_failure():
     global failure_mode
     failure_mode = True
+    return {"website": "Website C", "status": "DOWN"}
 
-    return {"status": "DOWN"}
+
+@app.post("/simulate-slow")
+def simulate_slow():
+    global slow_mode
+    slow_mode = True
+    return {"website": "Website C", "status": "SLOW"}
 
 
 @app.post("/restore")
 def restore_website():
-    global failure_mode
+    global failure_mode, slow_mode
     failure_mode = False
-
-    return {"status": "UP"}
+    slow_mode = False
+    return {"website": "Website C", "status": "UP"}
