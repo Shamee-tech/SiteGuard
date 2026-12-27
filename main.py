@@ -22,6 +22,14 @@ from sqlalchemy.exc import IntegrityError
 
 from pwdlib import PasswordHash
 from apscheduler.schedulers.background import BackgroundScheduler
+from threading import Event, Thread
+
+from queue_worker import (
+    enqueue_monitoring_job,
+    consume_monitoring_queue
+)
+
+from azure_storage import get_azure_storage_clients
 
 from database.connection import engine, SessionLocal, Base
 from database.models import (
@@ -165,25 +173,42 @@ def can_access_website(
     return website.owner_id == current_user.id
 
 
+
 # --------------------------------------------------
-# AUTOMATIC MONITORING SCHEDULER
+# AUTOMATIC MONITORING SCHEDULER AND QUEUE WORKER
 # --------------------------------------------------
 
-scheduler = BackgroundScheduler()
+scheduler = BackgroundScheduler(
+    job_defaults={
+        "max_instances": 1,
+        "coalesce": True
+    }
+)
+
+queue_client = None
+table_client = None
+worker_stop_event = Event()
+worker_thread = None
 
 
 def scheduled_monitoring():
-    db = SessionLocal()
+    """Send automatic monitoring jobs to Azure Storage Queue."""
+
+    if queue_client is None:
+        print("Azure Queue unavailable. Scheduled job skipped.")
+        return
 
     try:
-        check_registered_websites(db)
+        job = enqueue_monitoring_job(queue_client)
+
+        print(
+            f"Monitoring job queued: {job['job_id']}"
+        )
 
     except Exception as error:
-        print(f"Scheduled monitoring error: {error}")
-        db.rollback()
-
-    finally:
-        db.close()
+        print(
+            f"Scheduled monitoring enqueue error: {error}"
+        )
 
 
 scheduler.add_job(
@@ -195,16 +220,57 @@ scheduler.add_job(
 )
 
 
+
 @app.on_event("startup")
 def start_scheduler():
-    if not scheduler.running:
+    global queue_client, table_client, worker_thread
+
+    if IS_PRODUCTION:
+        try:
+            queue_client, table_client = get_azure_storage_clients()
+
+            worker_stop_event.clear()
+
+            worker_thread = Thread(
+                target=consume_monitoring_queue,
+                args=(queue_client, table_client, worker_stop_event),
+                daemon=True
+            )
+
+            worker_thread.start()
+
+            print("SiteGuard Azure Queue worker started.")
+
+        except Exception as error:
+            queue_client = None
+            print(f"Azure Queue worker unavailable: {error}")
+
+    else:
+        print("Development mode: Azure Queue worker disabled.")
+
+    if IS_PRODUCTION and not scheduler.running:
         scheduler.start()
+        print("SiteGuard monitoring scheduler started.")
+    else:
+        print("Development mode: monitoring scheduler disabled.")
+
+
 
 
 @app.on_event("shutdown")
 def stop_scheduler():
+    global worker_thread
+
     if scheduler.running:
-        scheduler.shutdown()
+        scheduler.shutdown(wait=False)
+
+    worker_stop_event.set()
+
+    if worker_thread and worker_thread.is_alive():
+        worker_thread.join(timeout=10)
+
+    print("SiteGuard background services stopped.")
+
 
 
 # --------------------------------------------------

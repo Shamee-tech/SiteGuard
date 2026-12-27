@@ -101,6 +101,11 @@ class MonitoringLog(Base):
     )
 
     error_message = Column(Text, nullable=True)
+    job_id = Column(
+        String(36),
+        nullable=True,
+        index=True
+    )
 
     website = relationship(
         "Website",

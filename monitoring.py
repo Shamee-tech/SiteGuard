@@ -451,7 +451,7 @@ def recover_website(db: Session, incident_id: int):
 # MAIN WEBSITE MONITORING FUNCTION
 # --------------------------------------------------
 
-def check_registered_websites(db: Session, website_ids=None):
+def check_registered_websites(db: Session, website_ids=None, job_id=None):
 
     query = db.query(Website).filter(
         Website.is_active == True
@@ -517,7 +517,8 @@ def check_registered_websites(db: Session, website_ids=None):
             status=status,
             http_status_code=http_status_code,
             response_time=response_time,
-            error_message=error_message
+            error_message=error_message,
+            job_id=job_id,
         )
 
         db.add(log)
