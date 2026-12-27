@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
+from azure.identity import DefaultAzureCredential
 from sqlalchemy.orm import Session
 from sqlalchemy import update
 
@@ -16,12 +17,6 @@ from security.url_validation import UnsafeURL
 # --------------------------------------------------
 # FIXED LOCAL RECOVERY ALLOWLIST
 # --------------------------------------------------
-# Only these exact local test services can be restored.
-# Website A is intentionally excluded because it has
-# no restore endpoint.
-#
-# The Owner's registered URL is NEVER used to construct
-# a recovery POST destination.
 
 RECOVERY_ALLOWLIST = {
     ("127.0.0.1", 8002): {
@@ -47,14 +42,31 @@ RECOVERY_ALLOWLIST = {
 }
 
 
+# --------------------------------------------------
+# FIXED AZURE RECOVERY ALLOWLIST
+# --------------------------------------------------
+
+AZURE_RECOVERY_ALLOWLIST = {
+    "siteguard-test-c-2026-cnhrfebkefchfffd.southindia-01.azurewebsites.net": {
+        "name": "Website C",
+        "resource_id": (
+            "/subscriptions/69bf449a-bd10-415d-9b24-97630cd89a3d"
+            "/resourceGroups/SiteGuard-RG"
+            "/providers/Microsoft.Web/sites/siteguard-test-c-2026"
+        ),
+        "health_url": (
+            "https://siteguard-test-c-2026-cnhrfebkefchfffd"
+            ".southindia-01.azurewebsites.net/health"
+        ),
+    }
+}
+
+
+# --------------------------------------------------
+# LOCAL RECOVERY TARGET VALIDATION
+# --------------------------------------------------
+
 def get_allowlisted_service(website_url: str):
-    """
-    Match a registered website against an exact,
-    predefined local test-service origin.
-
-    No arbitrary host, port, path, or URL is accepted.
-    """
-
     try:
         parsed = urlsplit(website_url)
 
@@ -79,11 +91,83 @@ def get_allowlisted_service(website_url: str):
         return None
 
 
+# --------------------------------------------------
+# AZURE RECOVERY TARGET VALIDATION
+# --------------------------------------------------
+
+def get_azure_allowlisted_service(website_url: str):
+    try:
+        parsed = urlsplit(website_url)
+
+        if (
+            parsed.scheme != "https"
+            or parsed.username
+            or parsed.password
+            or parsed.port not in (None, 443)
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+
+        hostname = (parsed.hostname or "").lower()
+
+        return AZURE_RECOVERY_ALLOWLIST.get(hostname)
+
+    except (ValueError, TypeError):
+        return None
+
+
+# --------------------------------------------------
+# AZURE APP SERVICE RESTART
+# --------------------------------------------------
+
+def restart_azure_app_service(service: dict):
+    credential = DefaultAzureCredential()
+
+    try:
+        token = credential.get_token(
+            "https://management.azure.com/.default"
+        )
+
+        restart_url = (
+            "https://management.azure.com"
+            f"{service['resource_id']}/restart"
+            "?api-version=2024-04-01"
+        )
+
+        with httpx.Client(
+            timeout=20.0,
+            follow_redirects=False,
+            trust_env=False
+        ) as client:
+
+            response = client.post(
+                restart_url,
+                headers={
+                    "Authorization": f"Bearer {token.token}",
+                    "Content-Type": "application/json",
+                },
+                json={},
+            )
+
+        if response.status_code not in (200, 202):
+            raise RuntimeError(
+                "Azure App Service restart failed with HTTP "
+                f"{response.status_code}: {response.text[:300]}"
+            )
+
+        return response.status_code
+
+    finally:
+        credential.close()
+
+
+# --------------------------------------------------
+# WEBSITE HEALTH URL
+# --------------------------------------------------
+
 def get_health_url(website: Website):
-    """
-    Construct the monitoring health URL.
-    The safe_get function validates the destination.
-    """
 
     health_path = website.health_check_path or "/health"
 
@@ -98,15 +182,6 @@ def get_health_url(website: Website):
 # --------------------------------------------------
 
 def recover_website(db: Session, incident_id: int):
-    """
-    Attempt recovery only when:
-    1. The incident is still open.
-    2. The latest saved Owner preference enables recovery.
-    3. The website matches the fixed local allowlist.
-    4. No recovery attempt has already been made.
-
-    Recovery is attempted once per incident.
-    """
 
     incident = db.query(Incident).filter(
         Incident.id == incident_id,
@@ -130,7 +205,6 @@ def recover_website(db: Session, incident_id: int):
             "message": "Website is unavailable or inactive."
         }
 
-    # Always read the latest saved Owner preference.
     db.refresh(website)
 
     if not website.recovery_enabled:
@@ -139,11 +213,15 @@ def recover_website(db: Session, incident_id: int):
             "message": "Automatic recovery is disabled by the Owner."
         }
 
-    # Never derive a restore target from an arbitrary URL.
-    service = get_allowlisted_service(website.url)
+    # Match only predefined recovery targets.
+    local_service = get_allowlisted_service(website.url)
+    azure_service = get_azure_allowlisted_service(website.url)
 
-    if not service:
+    if not local_service and not azure_service:
+
         incident.recovery_status = "UNSUPPORTED_TARGET"
+        incident.recovery_attempted = True
+
         create_notification(
             db=db,
             website_id=website.id,
@@ -152,16 +230,19 @@ def recover_website(db: Session, incident_id: int):
             title="Automatic recovery unavailable",
             message=(
                 "Recovery was not attempted because this website "
-                "is not an approved local test service with a "
-                "predefined recovery endpoint."
+                "does not match an approved local or Azure recovery target."
             )
         )
+
         db.commit()
 
         return {
             "status": "UNSUPPORTED_TARGET",
             "message": "Website is not in the recovery allowlist."
         }
+
+    service = local_service or azure_service
+    is_azure_service = azure_service is not None
 
     # Atomically claim the one permitted attempt.
     claim = db.execute(
@@ -179,21 +260,23 @@ def recover_website(db: Session, incident_id: int):
 
     if claim.rowcount != 1:
         db.rollback()
+
         return {
             "status": "SKIPPED",
             "message": "Recovery was already attempted or claimed."
         }
 
-    # Save the attempt before making the network request.
     db.commit()
 
     try:
+
         # Recheck the Owner preference immediately before execution.
         current_website = db.query(Website).filter(
             Website.id == website.id
         ).first()
 
         if not current_website or not current_website.recovery_enabled:
+
             incident = db.query(Incident).filter(
                 Incident.id == incident_id
             ).first()
@@ -207,39 +290,95 @@ def recover_website(db: Session, incident_id: int):
                 "message": "Owner disabled recovery before execution."
             }
 
-        # Only the fixed allowlisted endpoint is called.
-        # Redirects are not followed.
-        with httpx.Client(
-            timeout=5.0,
-            follow_redirects=False,
-            trust_env=False
-        ) as client:
+        # ------------------------------------------
+        # AZURE APP SERVICE RECOVERY
+        # ------------------------------------------
 
-            restore_response = client.post(
-                service["restore_url"]
+        if is_azure_service:
+
+            restart_status = restart_azure_app_service(service)
+
+            print(
+                f"Azure restart request accepted for {service['name']}: "
+                f"HTTP {restart_status}"
             )
 
-        if not restore_response.is_success:
-            raise RuntimeError(
-                f"Restore endpoint returned HTTP "
-                f"{restore_response.status_code}"
-            )
+            health_response = None
+            last_health_error = "Health endpoint did not respond."
 
-        # Verify using the fixed allowlisted health endpoint.
-        health_response = safe_get(service["health_url"])
+            # Retry health verification for up to 60 seconds.
+            for attempt in range(12):
 
-        if not health_response.is_success:
-            raise RuntimeError(
-                f"Health verification returned HTTP "
-                f"{health_response.status_code}"
-            )
+                if attempt > 0:
+                    time.sleep(5)
 
-        # Recovery verified successfully.
+                try:
+                    candidate = safe_get(service["health_url"])
+
+                    if candidate.is_success:
+                        health_response = candidate
+                        break
+
+                    last_health_error = (
+                        f"Health endpoint returned HTTP "
+                        f"{candidate.status_code}"
+                    )
+
+                except (
+                    httpx.RequestError,
+                    UnsafeURL,
+                    ValueError
+                ) as error:
+
+                    last_health_error = str(error)
+
+            if health_response is None:
+                raise RuntimeError(
+                    "Azure restart was accepted, but health verification "
+                    "did not succeed within 60 seconds. "
+                    f"{last_health_error}"
+                )
+
+        # ------------------------------------------
+        # LOCAL TEST SERVICE RECOVERY
+        # ------------------------------------------
+
+        else:
+
+            with httpx.Client(
+                timeout=5.0,
+                follow_redirects=False,
+                trust_env=False
+            ) as client:
+
+                restore_response = client.post(
+                    service["restore_url"]
+                )
+
+            if not restore_response.is_success:
+                raise RuntimeError(
+                    f"Restore endpoint returned HTTP "
+                    f"{restore_response.status_code}"
+                )
+
+            health_response = safe_get(service["health_url"])
+
+            if not health_response.is_success:
+                raise RuntimeError(
+                    f"Health verification returned HTTP "
+                    f"{health_response.status_code}"
+                )
+
+        # ------------------------------------------
+        # RECOVERY SUCCESS
+        # ------------------------------------------
+
         incident = db.query(Incident).filter(
             Incident.id == incident_id
         ).first()
 
         if incident:
+
             incident.status = "RESOLVED"
             incident.resolved_at = datetime.now(timezone.utc)
             incident.recovery_status = "SUCCESS"
@@ -273,10 +412,13 @@ def recover_website(db: Session, incident_id: int):
 
         return {
             "status": "SUCCESS",
-            "message": "Recovery succeeded and health verification passed."
+            "message": (
+                "Recovery succeeded and health verification passed."
+            )
         }
 
     except Exception as error:
+
         db.rollback()
 
         incident = db.query(Incident).filter(
@@ -284,6 +426,7 @@ def recover_website(db: Session, incident_id: int):
         ).first()
 
         if incident:
+
             incident.recovery_status = "FAILED"
 
             create_notification(
@@ -317,6 +460,7 @@ def check_registered_websites(db: Session, website_ids=None):
     )
 
     if website_ids is not None:
+
         if not website_ids:
             return []
 
@@ -341,6 +485,7 @@ def check_registered_websites(db: Session, website_ids=None):
         # ------------------------------------------
 
         try:
+
             start_time = time.perf_counter()
 
             response = safe_get(health_url)
@@ -356,7 +501,12 @@ def check_registered_websites(db: Session, website_ids=None):
                 status = "DOWN"
                 error_message = f"HTTP {response.status_code}"
 
-        except (httpx.RequestError, UnsafeURL, ValueError) as error:
+        except (
+            httpx.RequestError,
+            UnsafeURL,
+            ValueError
+        ) as error:
+
             status = "DOWN"
             error_message = str(error)
 
@@ -398,18 +548,21 @@ def check_registered_websites(db: Session, website_ids=None):
                 )
 
                 if existing_incident.recovery_status == "SUCCESS":
+
                     recovery_message = (
                         "Website health is confirmed after "
                         "successful automatic recovery."
                     )
 
                 elif existing_incident.recovery_attempted:
+
                     recovery_message = (
                         "Website is healthy again after a "
                         "recovery attempt."
                     )
 
                 else:
+
                     recovery_message = (
                         "Website returned to a healthy state "
                         "without automatic recovery."
@@ -438,7 +591,10 @@ def check_registered_websites(db: Session, website_ids=None):
 
             consecutive_failures = (
                 len(latest_logs) == 3
-                and all(item.status == "DOWN" for item in latest_logs)
+                and all(
+                    item.status == "DOWN"
+                    for item in latest_logs
+                )
             )
 
             if consecutive_failures and not existing_incident:
@@ -479,11 +635,12 @@ def check_registered_websites(db: Session, website_ids=None):
 
             if existing_incident:
 
-                # Read the latest saved preference.
                 db.refresh(website)
 
                 if website.recovery_enabled:
+
                     if not existing_incident.recovery_attempted:
+
                         recovery_result = recover_website(
                             db,
                             existing_incident.id
@@ -493,9 +650,6 @@ def check_registered_websites(db: Session, website_ids=None):
                             f"Recovery result for {website.name}: "
                             f"{recovery_result}"
                         )
-
-                # If disabled, monitoring and notifications
-                # continue, but no recovery request is made.
 
         results.append({
             "website_id": website.id,
