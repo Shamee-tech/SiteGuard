@@ -1,4 +1,3 @@
-```yaml
 name: Deploy Website C
 
 on:
@@ -49,4 +48,3 @@ jobs:
         with:
           app-name: siteguard-test-c-2026
           package: deploy
-```
