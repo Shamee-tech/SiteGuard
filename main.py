@@ -689,6 +689,89 @@ def update_recovery_preference(
         status_code=303
     )
 
+# --------------------------------------------------
+# OWNER / ADMIN: REMOVE WEBSITE FROM ACTIVE MONITORING
+# --------------------------------------------------
+
+@app.post("/websites/{website_id}/delete")
+def delete_website(
+    website_id: int,
+    current_user: User = Depends(require_user),
+    db: Session = Depends(get_db)
+):
+    website = db.query(Website).filter(
+        Website.id == website_id,
+        Website.is_active == True
+    ).first()
+
+    if not website:
+        raise HTTPException(
+            status_code=404,
+            detail="Active website not found."
+        )
+
+    if not can_access_website(website, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot remove this website."
+        )
+
+    # Soft delete: preserve monitoring logs and incident history.
+    website.is_active = False
+    db.commit()
+
+    return RedirectResponse(
+        "/?success=Website+removed+from+active+monitoring.",
+        status_code=303
+    )
+
+
+# --------------------------------------------------
+# OWNER / ADMIN: CLOSE AN INCIDENT
+# --------------------------------------------------
+
+@app.post("/incidents/{incident_id}/close")
+def close_incident(
+    incident_id: int,
+    current_user: User = Depends(require_user),
+    db: Session = Depends(get_db)
+):
+    incident = db.query(Incident).filter(
+        Incident.id == incident_id,
+        Incident.status == "OPEN"
+    ).first()
+
+    if not incident:
+        raise HTTPException(
+            status_code=404,
+            detail="Open incident not found."
+        )
+
+    website = db.query(Website).filter(
+        Website.id == incident.website_id
+    ).first()
+
+    if not website:
+        raise HTTPException(
+            status_code=404,
+            detail="Associated website not found."
+        )
+
+    if not can_access_website(website, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot close this incident."
+        )
+
+    # Manual closure is not the same as successful recovery.
+    incident.status = "CLOSED"
+    db.commit()
+
+    return RedirectResponse(
+        "/?success=Incident+closed+successfully.",
+        status_code=303
+    )
+
 
 # --------------------------------------------------
 # ADMIN: ASSIGN WEBSITE OWNER

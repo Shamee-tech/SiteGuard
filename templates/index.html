@@ -193,15 +193,15 @@
                             </form>
                         {% endif %}
 
-<form action="/notifications/{{ notification.id }}/delete"
-      method="post"
-      class="inline-form"
-      onsubmit="return confirm('Are you sure you want to delete this notification?');">
-    <button type="submit" class="small-button delete-button">
-        Delete
-    </button>
-</form>
-
+                        <form
+                            action="/notifications/{{ notification.id }}/delete"
+                            method="post"
+                            class="inline-form"
+                            onsubmit="return confirm('Are you sure you want to delete this notification?');">
+                            <button type="submit" class="small-button delete-button">
+                                Delete
+                            </button>
+                        </form>
                     </div>
                 </div>
                 {% else %}
@@ -213,7 +213,7 @@
         </section>
 
         <!-- REGISTER WEBSITE -->
-         {% if role == "OWNER" %}
+        {% if role == "OWNER" %}
         <section class="panel" id="register-website">
             <div class="panel-heading">
                 <div>
@@ -295,6 +295,7 @@
                             <th>Response Time</th>
                             <th>Last Checked</th>
                             <th>Recovery Setting</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
 
@@ -377,10 +378,24 @@
                                     {% endif %}
                                 {% endif %}
                             </td>
+
+                            <td>
+                                {% if role == "OWNER" or role == "ADMIN" %}
+                                <form
+                                    action="/websites/{{ website.id }}/delete"
+                                    method="post"
+                                    onsubmit="return confirm('Remove this website from active monitoring? Its history will be preserved.');">
+                                    <button type="submit" class="small-button delete-button">
+                                        Delete
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </td>
                         </tr>
+
                         {% else %}
                         <tr>
-                            <td colspan="6" class="empty-message">
+                            <td colspan="7" class="empty-message">
                                 No websites registered yet.
                             </td>
                         </tr>
@@ -419,7 +434,17 @@
                         <span>Recovery result</span>
                         <strong>{{ incident.recovery_status or "Pending" }}</strong>
                     </div>
+
+                    <form
+                        action="/incidents/{{ incident.id }}/close"
+                        method="post"
+                        onsubmit="return confirm('Close this incident? This will not mark the website as recovered.');">
+                        <button type="submit" class="small-button">
+                            Close Incident
+                        </button>
+                    </form>
                 </div>
+
                 {% else %}
                 <p class="empty-message">
                     No open incidents. All monitored websites are healthy.
@@ -427,6 +452,7 @@
                 {% endfor %}
             </div>
         </section>
+
         <!-- ADMIN OWNER MANAGEMENT -->
         {% if role == "ADMIN" %}
         <section id="owner-management" class="panel">
@@ -468,7 +494,6 @@
         </section>
         {% endif %}
 
-
         <!-- INCIDENT HISTORY -->
         <section class="panel">
             <div class="panel-heading">
@@ -499,6 +524,8 @@
                             <td>
                                 {% if incident.status == "OPEN" %}
                                     <span class="status-badge status-down">OPEN</span>
+                                {% elif incident.status == "CLOSED" %}
+                                    <span class="status-badge status-neutral">CLOSED</span>
                                 {% else %}
                                     <span class="status-badge status-up">RESOLVED</span>
                                 {% endif %}
