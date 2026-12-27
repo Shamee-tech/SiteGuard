@@ -288,8 +288,7 @@ def recover_website(db: Session, incident_id: int):
             return {
                 "status": "SKIPPED",
                 "message": "Owner disabled recovery before execution."
-            }
-
+            }  
         # ------------------------------------------
         # AZURE APP SERVICE RECOVERY
         # ------------------------------------------
@@ -306,8 +305,8 @@ def recover_website(db: Session, incident_id: int):
             health_response = None
             last_health_error = "Health endpoint did not respond."
 
-            # Retry health verification for up to 60 seconds.
-            for attempt in range(12):
+            # Retry health verification for up to 180 seconds.
+            for attempt in range(36):
 
                 if attempt > 0:
                     time.sleep(5)
@@ -335,10 +334,9 @@ def recover_website(db: Session, incident_id: int):
             if health_response is None:
                 raise RuntimeError(
                     "Azure restart was accepted, but health verification "
-                    "did not succeed within 60 seconds. "
+                    "did not succeed within 180 seconds. "
                     f"{last_health_error}"
                 )
-
         # ------------------------------------------
         # LOCAL TEST SERVICE RECOVERY
         # ------------------------------------------
