@@ -43,6 +43,7 @@ from database.models import (
 from monitoring import check_registered_websites
 from security.url_validation import validate_url, UnsafeURL
 from security.settings import IS_PRODUCTION
+from microsoft.opentelemetry import use_microsoft_opentelemetry
 
 
 # --------------------------------------------------
@@ -52,7 +53,24 @@ from security.settings import IS_PRODUCTION
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="SiteGuard")
+# --------------------------------------------------
+# APPLICATION INSIGHTS / AZURE MONITOR
+# --------------------------------------------------
 
+
+connection_string = os.getenv(
+    "APPLICATIONINSIGHTS_CONNECTION_STRING"
+)
+
+if connection_string:
+    use_microsoft_opentelemetry(
+        enable_azure_monitor=True,
+        azure_monitor_connection_string=connection_string
+    )
+    print("Azure Monitor and Application Insights enabled.")
+else:
+    print("Application Insights connection string not configured.")
+app = FastAPI(title="SiteGuard")
 secret_key = os.getenv("SITEGUARD_SECRET_KEY")
 
 if not secret_key:

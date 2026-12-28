@@ -31,3 +31,4 @@ mssql-python>=1.9.0
 azure-identity>=1.19.0,<2.0.0
 azure-storage-queue==12.18.2
 azure-data-tables==12.7.0
+microsoft-opentelemetry==1.6.1
