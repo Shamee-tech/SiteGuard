@@ -1,4 +1,3 @@
-
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -123,6 +122,12 @@ def get_azure_allowlisted_service(website_url: str):
 # --------------------------------------------------
 
 def restart_azure_app_service(service: dict):
+    if service.get("resource_id") not in {
+        item["resource_id"]
+        for item in AZURE_RECOVERY_ALLOWLIST.values()
+    }:
+        raise ValueError("Azure recovery target is not allowlisted.")
+
     credential = DefaultAzureCredential()
 
     try:
